@@ -12,5 +12,3 @@ export LANG=en_US.UTF-8
 export HOMEBREW_NO_AUTO_UPDATE=1
 
 export FZF_DEFAULT_OPTS='--height 40% --layout=reverse --border'
-
-export JAVA_HOME="/Library/Java/JavaVirtualMachines/sapmachine-21.jdk/Contents/Home"
