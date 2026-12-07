@@ -19,6 +19,7 @@
     ~/.tmux.conf: tmux/tmux.conf
     ~/.tmux/plugins/tpm: tmux/tpm
     ~/.hushlogin: system/hushlogin
+    ~/.claude/CLAUDE.md: claude/CLAUDE.md
 
 - shell:
   - command: git submodule update --init --recursive
