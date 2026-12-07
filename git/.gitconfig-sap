@@ -1,2 +1,6 @@
 [user]
         email = sebastian.limbach@sap.com
+        signingkey = ~/.ssh/github_wdf_corp.pub
+[gpg "ssh"]
+        program = /usr/bin/ssh-keygen
+        allowedSignersFile = ~/.ssh/allowed_signers
