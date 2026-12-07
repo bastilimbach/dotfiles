@@ -54,17 +54,7 @@ map('n', '<C-l>', function() win_move('l') end, { silent = true })
 -- --------------
 -- Autocommands
 -- --------------
-local trim_group = vim.api.nvim_create_augroup('TrimTrailingWhiteSpace', { clear = true })
-vim.api.nvim_create_autocmd('BufWritePre', {
-  group = trim_group,
-  pattern = '*',
-  command = [[%s/\s\+$//e]],
-})
-vim.api.nvim_create_autocmd('BufWritePre', {
-  group = trim_group,
-  pattern = '*',
-  command = [[%s/\n\+\%$//e]],
-})
+-- Highlight copied text for 700ms
 vim.api.nvim_create_autocmd('TextYankPost', {
   group = vim.api.nvim_create_augroup('HighlightYank', { clear = true }),
   pattern = '*',
@@ -343,6 +333,8 @@ setup_plugins({
           { name = 'buffer' }
         },
         mapping = {
+          ['<C-n>'] = cmp.mapping.select_next_item({ behavior = cmp.SelectBehavior.Select }),
+          ['<C-p>'] = cmp.mapping.select_prev_item({ behavior = cmp.SelectBehavior.Select }),
           ['<C-d>'] = cmp.mapping.scroll_docs(-4),
           ['<C-f>'] = cmp.mapping.scroll_docs(4),
           ['<C-Space>'] = cmp.mapping.complete(),
@@ -366,6 +358,63 @@ setup_plugins({
     end,
   },
 
+  -- Format and clean up whitespace before saving.
+  {
+    'stevearc/conform.nvim',
+    event = 'BufWritePre',
+    cmd = 'ConformInfo',
+    config = function()
+      local prettier_eslint = { 'prettier', lsp_format = 'last', name = 'eslint' }
+      require('conform').setup {
+        formatters_by_ft = {
+          json = { 'prettier' },
+          jsonc = { 'prettier' },
+          json5 = { 'prettier' },
+          html = { 'prettier' },
+          css = { 'prettier' },
+          scss = { 'prettier' },
+          less = { 'prettier' },
+          yaml = { 'prettier' },
+          javascript = prettier_eslint,
+          javascriptreact = prettier_eslint,
+          typescript = prettier_eslint,
+          typescriptreact = prettier_eslint,
+          vue = prettier_eslint,
+          lua = { 'stylua' },
+          rust = { 'rustfmt' },
+          java = { 'google-java-format' },
+          markdown = { 'prettier' },
+          ['markdown.mdx'] = { 'prettier' },
+          ['_'] = { 'trim_whitespace', 'trim_newlines', lsp_format = 'first' },
+        },
+        default_format_opts = {
+          lsp_format = 'fallback',
+        },
+        format_on_save = {
+          timeout_ms = 2000,
+        },
+        formatters = {
+          ['google-java-format'] = {
+            -- Match Spotless's default of preserving imports.
+            prepend_args = { '--skip-sorting-imports', '--skip-removing-unused-imports' },
+            env = function(self)
+              -- Let Homebrew's launcher select the JDK required by the formatter.
+              local executable = vim.fn.resolve(vim.fn.exepath(self.command))
+              return executable:find('/Cellar/google-java-format/', 1, true) and { JAVA_HOME = '' } or {}
+            end,
+          },
+          prettier = {
+            prepend_args = {
+              '--config-precedence', 'file-override',
+              '--print-width', '100',
+              '--prose-wrap', 'always',
+            },
+          },
+        },
+      }
+    end,
+  },
+
   -- Used to configure neovim lsp for different lsp servers.
   {
     'neovim/nvim-lspconfig',
@@ -377,15 +426,7 @@ setup_plugins({
     config = function()
       local capabilities = require('cmp_nvim_lsp').default_capabilities()
 
-      local on_lsp_attach = function (client)
-        -- If the lsp server support formatting format the buffer on save.
-        if client.server_capabilities.document_formatting then
-          vim.cmd [[augroup Format]]
-          vim.cmd [[autocmd! * <buffer>]]
-          vim.cmd [[autocmd BufWritePost <buffer> lua vim.lsp.buf.formatting()]]
-          vim.cmd [[augroup END]]
-        end
-
+      local on_lsp_attach = function ()
         require('lsp_signature').on_attach({
           bind = true,
           handler_opts = {
@@ -410,9 +451,10 @@ setup_plugins({
           }
         },
         on_attach = function (client)
-          -- Disable document formatting for tsserver as efm will do this
-          client.server_capabilities.document_formatting = false
-          on_lsp_attach(client)
+          -- Conform runs Prettier followed by ESLint fixes.
+          client.server_capabilities.documentFormattingProvider = false
+          client.server_capabilities.documentRangeFormattingProvider = false
+          on_lsp_attach()
         end
       })
 
@@ -438,57 +480,13 @@ setup_plugins({
         on_attach = on_lsp_attach,
       })
 
-      local eslint_d = {
-        lintCommand = 'eslint_d --cache -f visualstudio --stdin --stdin-filename ${INPUT}',
-        lintIgnoreExitCode = true,
-        lintStdin = true,
-        lintFormats = {
-          '%f(%l,%c): %tarning %m',
-          '%f(%l,%c): %trror %m'
-        },
-        formatCommand = 'eslint_d --fix-to-stdout --stdin --stdin-filename ${INPUT}',
-        formatStdin = true
-      }
-
-      vim.lsp.config('efm', {
-        on_attach = on_lsp_attach,
-        filetypes = { 'javascript', 'typescript' },
-        init_options = {
-          documentFormatting = true
-        },
+      vim.lsp.config('eslint', {
         settings = {
-          rootMarkers = { '.git' },
-          lintDebounce = 500,
-          languages = {
-            typescript = { eslint_d },
-            javascript = { eslint_d },
-            vue = { eslint_d }
-          }
-        }
+          format = true,
+        },
       })
 
-      vim.lsp.enable({ 'ts_ls', 'volar', 'rust_analyzer', 'angularls', 'prismals', 'efm' })
-
-      -- LSP handlers
-      vim.lsp.handlers['textDocument/formatting'] = function(err, result, ctx)
-        -- Used to format the buffer in an async way.
-        -- https://github.com/lukas-reineke/dotfiles/blob/e84ddf819b7b279dd77b558a65421feca5543180/vim/lua/lsp/handlers.lua
-        if err ~= nil or result == nil then
-          return
-        end
-        if
-          vim.api.nvim_buf_get_var(ctx.bufnr, "init_changedtick") == vim.api.nvim_buf_get_var(ctx.bufnr, "changedtick")
-          then
-          local view = vim.fn.winsaveview()
-          vim.lsp.util.apply_text_edits(result, ctx.bufnr)
-          vim.fn.winrestview(view)
-          if ctx.bufnr == vim.api.nvim_get_current_buf() then
-            vim.b.saving_format = true
-            vim.cmd [[update]]
-            vim.b.saving_format = false
-          end
-        end
-      end
+      vim.lsp.enable({ 'ts_ls', 'volar', 'rust_analyzer', 'angularls', 'prismals', 'eslint' })
     end,
   },
 
